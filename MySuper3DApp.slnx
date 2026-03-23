@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="MySuper3DApp/MySuper3DApp.vcxproj" Id="91718b5f-77bc-4407-92d5-0b7404365ca3" />
+</Solution>
