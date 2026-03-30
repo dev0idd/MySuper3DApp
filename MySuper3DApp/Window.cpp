@@ -73,12 +73,14 @@ void Window::ProcessMessages()
     MSG msg = {};
     while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
     {
+        if (msg.message == WM_QUIT)
+        {
+            m_isRunning = false;
+        }
+
         TranslateMessage(&msg);
         DispatchMessage(&msg);
     }
-
-    if (msg.message == WM_QUIT)
-        m_isRunning = false;
 }
 
 LRESULT CALLBACK Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -89,6 +91,11 @@ LRESULT CALLBACK Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
         if (static_cast<unsigned int>(wParam) == 27)
             PostQuitMessage(0);
         return 0;
+
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+
     default:
         return DefWindowProc(hwnd, msg, wParam, lParam);
     }

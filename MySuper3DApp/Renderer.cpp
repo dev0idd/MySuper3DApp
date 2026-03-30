@@ -1,6 +1,6 @@
 #include "Renderer.h"
 #include <iostream>
-#include <fstream>
+#include <cmath>
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -9,9 +9,9 @@
 
 Renderer::Renderer() : m_context(nullptr), m_swapChain(nullptr), m_rtv(nullptr),
 m_vertexShader(nullptr), m_pixelShader(nullptr), m_inputLayout(nullptr),
-m_vertexBuffer(nullptr), m_indexBuffer(nullptr), m_rasterizerState(nullptr),
-m_width(0), m_height(0), m_totalTime(0.0f)
+m_dynamicVertexBuffer(nullptr), m_width(0), m_height(0), m_totalTime(0.0f)
 {
+    m_vertexBatch.reserve(MAX_BATCH_SIZE);
 }
 
 Renderer::~Renderer()
@@ -33,26 +33,12 @@ bool Renderer::Initialize(HWND hWnd, int width, int height)
     if (!CreateShaders())
         return false;
 
-    if (!CreateVertexBuffer())
-        return false;
-
-    if (!CreateIndexBuffer())
-        return false;
-
-    if (!CreateInputLayout())
-        return false;
-
-    if (!CreateRasterizerState())
-        return false;
-
     return true;
 }
 
 void Renderer::Shutdown()
 {
-    if (m_rasterizerState) m_rasterizerState->Release();
-    if (m_indexBuffer) m_indexBuffer->Release();
-    if (m_vertexBuffer) m_vertexBuffer->Release();
+    if (m_dynamicVertexBuffer) m_dynamicVertexBuffer->Release();
     if (m_inputLayout) m_inputLayout->Release();
     if (m_pixelShader) m_pixelShader->Release();
     if (m_vertexShader) m_vertexShader->Release();
@@ -113,7 +99,6 @@ bool Renderer::CreateShaders()
 {
     LPCWSTR shaderPath = L"./Shaders/MyVeryFirstShader.hlsl";
 
-    // Vertex shader
     ID3DBlob* vertexBC = nullptr;
     ID3DBlob* errorVertexCode = nullptr;
     HRESULT res = D3DCompileFromFile(shaderPath,
@@ -142,13 +127,10 @@ bool Renderer::CreateShaders()
         nullptr,
         &m_vertexShader);
 
-    // Pixel shader with macros
-    D3D_SHADER_MACRO shaderMacros[] = { "TEST", "1", "TCOLOR", "float4(0.0f, 1.0f, 0.0f, 1.0f)", nullptr, nullptr };
-
     ID3DBlob* pixelBC = nullptr;
     ID3DBlob* errorPixelCode = nullptr;
     res = D3DCompileFromFile(shaderPath,
-        shaderMacros,
+        nullptr,
         nullptr,
         "PSMain",
         "ps_5_0",
@@ -174,71 +156,10 @@ bool Renderer::CreateShaders()
         nullptr,
         &m_pixelShader);
 
-    // Store vertex bytecode for input layout
-    vertexBC->Release();
-    pixelBC->Release();
-
-    return SUCCEEDED(res);
-}
-
-bool Renderer::CreateVertexBuffer()
-{
-    DirectX::XMFLOAT4 points[8] = {
-        DirectX::XMFLOAT4(0.5f, 0.5f, 0.5f, 1.0f),    DirectX::XMFLOAT4(1.0f, 0.0f, 0.0f, 1.0f),
-        DirectX::XMFLOAT4(-0.5f, -0.5f, 0.5f, 1.0f),   DirectX::XMFLOAT4(0.0f, 0.0f, 1.0f, 1.0f),
-        DirectX::XMFLOAT4(0.5f, -0.5f, 0.5f, 1.0f),    DirectX::XMFLOAT4(0.0f, 1.0f, 0.0f, 1.0f),
-        DirectX::XMFLOAT4(-0.5f, 0.5f, 0.5f, 1.0f),    DirectX::XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f),
-    };
-
-    D3D11_BUFFER_DESC vertexBufDesc = {};
-    vertexBufDesc.Usage = D3D11_USAGE_DEFAULT;
-    vertexBufDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-    vertexBufDesc.ByteWidth = sizeof(DirectX::XMFLOAT4) * 8;
-
-    D3D11_SUBRESOURCE_DATA vertexData = {};
-    vertexData.pSysMem = points;
-
-    HRESULT res = m_device->CreateBuffer(&vertexBufDesc, &vertexData, &m_vertexBuffer);
-    return SUCCEEDED(res);
-}
-
-bool Renderer::CreateIndexBuffer()
-{
-    int indices[] = { 0,1,2, 1,0,3 };
-
-    D3D11_BUFFER_DESC indexBufDesc = {};
-    indexBufDesc.Usage = D3D11_USAGE_DEFAULT;
-    indexBufDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
-    indexBufDesc.ByteWidth = sizeof(int) * 6;
-
-    D3D11_SUBRESOURCE_DATA indexData = {};
-    indexData.pSysMem = indices;
-
-    HRESULT res = m_device->CreateBuffer(&indexBufDesc, &indexData, &m_indexBuffer);
-    return SUCCEEDED(res);
-}
-
-bool Renderer::CreateInputLayout()
-{
     D3D11_INPUT_ELEMENT_DESC inputElements[] = {
-        {"POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0}
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0}
     };
-
-    // Recompile vertex shader to get bytecode for input layout
-    LPCWSTR shaderPath = L"./Shaders/MyVeryFirstShader.hlsl";
-    ID3DBlob* vertexBC = nullptr;
-    HRESULT res = D3DCompileFromFile(shaderPath,
-        nullptr,
-        nullptr,
-        "VSMain",
-        "vs_5_0",
-        D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION,
-        0,
-        &vertexBC,
-        nullptr);
-
-    if (FAILED(res)) return false;
 
     res = m_device->CreateInputLayout(
         inputElements,
@@ -248,23 +169,14 @@ bool Renderer::CreateInputLayout()
         &m_inputLayout);
 
     vertexBC->Release();
-    return SUCCEEDED(res);
-}
+    pixelBC->Release();
 
-bool Renderer::CreateRasterizerState()
-{
-    CD3D11_RASTERIZER_DESC rastDesc = {};
-    rastDesc.CullMode = D3D11_CULL_NONE;
-    rastDesc.FillMode = D3D11_FILL_SOLID;
-
-    HRESULT res = m_device->CreateRasterizerState(&rastDesc, &m_rasterizerState);
     return SUCCEEDED(res);
 }
 
 void Renderer::BeginFrame()
 {
     m_context->ClearState();
-    m_context->RSSetState(m_rasterizerState);
 
     D3D11_VIEWPORT viewport = {};
     viewport.Width = static_cast<float>(m_width);
@@ -275,21 +187,12 @@ void Renderer::BeginFrame()
     viewport.MaxDepth = 1.0f;
 
     m_context->RSSetViewports(1, &viewport);
-}
-
-void Renderer::Draw()
-{
-    UINT strides[] = { 32 };
-    UINT offsets[] = { 0 };
-
     m_context->IASetInputLayout(m_inputLayout);
     m_context->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    m_context->IASetIndexBuffer(m_indexBuffer, DXGI_FORMAT_R32_UINT, 0);
-    m_context->IASetVertexBuffers(0, 1, &m_vertexBuffer, strides, offsets);
     m_context->VSSetShader(m_vertexShader, nullptr, 0);
     m_context->PSSetShader(m_pixelShader, nullptr, 0);
 
-    m_context->DrawIndexed(6, 0, 0);
+    m_vertexBatch.clear();
 }
 
 void Renderer::Update(float deltaTime)
@@ -301,12 +204,117 @@ void Renderer::Update(float deltaTime)
 
 void Renderer::EndFrame()
 {
-    float color[] = { m_totalTime, 0.1f, 0.1f, 1.0f };
+    FlushBatch();
+    m_swapChain->Present(1, 0);
+}
+
+void Renderer::ClearScreen(float r, float g, float b, float a)
+{
+    float color[] = { r, g, b, a };
     m_context->ClearRenderTargetView(m_rtv, color);
     m_context->OMSetRenderTargets(1, &m_rtv, nullptr);
+}
 
-    Draw();
+void Renderer::DrawRectangle(float x, float y, float width, float height,
+    float r, float g, float b, float a)
+{
+    float left = (x / m_width) * 2.0f - 1.0f;
+    float right = ((x + width) / m_width) * 2.0f - 1.0f;
+    float top = 1.0f - (y / m_height) * 2.0f;
+    float bottom = 1.0f - ((y + height) / m_height) * 2.0f;
 
-    m_context->OMSetRenderTargets(0, nullptr, nullptr);
-    m_swapChain->Present(1, 0);
+    DirectX::XMFLOAT4 colorVec(r, g, b, a);
+
+    Vertex vertices[6] = {
+        { DirectX::XMFLOAT3(left, top, 0.0f), colorVec },
+        { DirectX::XMFLOAT3(right, top, 0.0f), colorVec },
+        { DirectX::XMFLOAT3(left, bottom, 0.0f), colorVec },
+        { DirectX::XMFLOAT3(right, top, 0.0f), colorVec },
+        { DirectX::XMFLOAT3(right, bottom, 0.0f), colorVec },
+        { DirectX::XMFLOAT3(left, bottom, 0.0f), colorVec }
+    };
+
+    for (int i = 0; i < 6; i++)
+    {
+        m_vertexBatch.push_back(vertices[i]);
+    }
+
+    if (m_vertexBatch.size() >= MAX_BATCH_SIZE - 6)
+    {
+        FlushBatch();
+    }
+}
+
+void Renderer::DrawCircle(float centerX, float centerY, float radius,
+    float r, float g, float b, float a)
+{
+    const int segments = 24;
+    DirectX::XMFLOAT4 colorVec(r, g, b, a);
+
+    float centerNDC_X = (centerX / m_width) * 2.0f - 1.0f;
+    float centerNDC_Y = 1.0f - (centerY / m_height) * 2.0f;
+    float radiusNDC_X = (radius / m_width) * 2.0f;
+    float radiusNDC_Y = (radius / m_height) * 2.0f;
+
+    for (int i = 0; i < segments; i++)
+    {
+        float angle1 = (float)i / segments * 2.0f * 3.14159f;
+        float angle2 = (float)(i + 1) / segments * 2.0f * 3.14159f;
+
+        float x1 = centerNDC_X + cosf(angle1) * radiusNDC_X;
+        float y1 = centerNDC_Y + sinf(angle1) * radiusNDC_Y;
+        float x2 = centerNDC_X + cosf(angle2) * radiusNDC_X;
+        float y2 = centerNDC_Y + sinf(angle2) * radiusNDC_Y;
+
+        Vertex vertices[3] = {
+            { DirectX::XMFLOAT3(centerNDC_X, centerNDC_Y, 0.0f), colorVec },
+            { DirectX::XMFLOAT3(x1, y1, 0.0f), colorVec },
+            { DirectX::XMFLOAT3(x2, y2, 0.0f), colorVec }
+        };
+
+        for (int j = 0; j < 3; j++)
+        {
+            m_vertexBatch.push_back(vertices[j]);
+        }
+    }
+}
+
+void Renderer::DrawDashedLine(float x1, float y1, float x2, float y2,
+    float r, float g, float b, float a)
+{
+    DrawRectangle(x1, y1 - 2, x2 - x1, 4, r, g, b, a);
+}
+
+void Renderer::FlushBatch()
+{
+    if (m_vertexBatch.empty()) return;
+
+    if (!m_dynamicVertexBuffer || m_vertexBatch.size() * sizeof(Vertex) > 100000)
+    {
+        if (m_dynamicVertexBuffer) m_dynamicVertexBuffer->Release();
+
+        D3D11_BUFFER_DESC bufferDesc = {};
+        bufferDesc.Usage = D3D11_USAGE_DYNAMIC;
+        bufferDesc.ByteWidth = m_vertexBatch.size() * sizeof(Vertex);
+        bufferDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        bufferDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+
+        m_device->CreateBuffer(&bufferDesc, nullptr, &m_dynamicVertexBuffer);
+    }
+
+    D3D11_MAPPED_SUBRESOURCE mappedResource;
+    HRESULT res = m_context->Map(m_dynamicVertexBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResource);
+    if (SUCCEEDED(res))
+    {
+        memcpy(mappedResource.pData, m_vertexBatch.data(), m_vertexBatch.size() * sizeof(Vertex));
+        m_context->Unmap(m_dynamicVertexBuffer, 0);
+
+        UINT stride = sizeof(Vertex);
+        UINT offset = 0;
+
+        m_context->IASetVertexBuffers(0, 1, &m_dynamicVertexBuffer, &stride, &offset);
+        m_context->Draw(m_vertexBatch.size(), 0);
+    }
+
+    m_vertexBatch.clear();
 }
