@@ -6,6 +6,7 @@
 #include "InputDevice.h"
 #include <chrono>
 #include <string>
+#include "ObstacleBall.h"
 
 class Game
 {
@@ -33,6 +34,7 @@ private:
     Paddle m_leftPaddle;
     Paddle m_rightPaddle;
     Ball m_ball;
+    ObstacleBall m_obstacleBall;
 
     int m_leftScore;
     int m_rightScore;

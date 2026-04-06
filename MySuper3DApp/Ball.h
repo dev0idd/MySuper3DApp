@@ -7,6 +7,8 @@ public:
     Ball();
     ~Ball();
 
+    bool CheckCollisionWithObstacle(const DirectX::XMFLOAT2& obstaclePos, float obstacleRadius);
+
     void Initialize(float screenWidth, float screenHeight);
     void Update(float deltaTime);
     void Reset();

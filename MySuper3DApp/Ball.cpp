@@ -50,3 +50,36 @@ void Ball::Reset()
     m_velocity.x = direction * speed * cos(angle);
     m_velocity.y = speed * sin(angle);
 }
+
+bool Ball::CheckCollisionWithObstacle(const DirectX::XMFLOAT2& obstaclePos, float obstacleRadius)
+{
+    float dx = m_position.x - obstaclePos.x;
+    float dy = m_position.y - obstaclePos.y;
+    float distance = sqrt(dx * dx + dy * dy);
+    float minDistance = m_radius + obstacleRadius;
+
+    if (distance < minDistance)
+    {
+        float nx = dx / distance;
+        float ny = dy / distance;
+
+        float dot = m_velocity.x * nx + m_velocity.y * ny;
+        m_velocity.x = m_velocity.x - 2 * dot * nx;
+        m_velocity.y = m_velocity.y - 2 * dot * ny;
+
+        float speed = sqrt(m_velocity.x * m_velocity.x + m_velocity.y * m_velocity.y);
+        speed *= 1.05f;
+        if (speed > 800) speed = 800;
+
+        float angle = atan2f(m_velocity.y, m_velocity.x);
+        m_velocity.x = cosf(angle) * speed;
+        m_velocity.y = sinf(angle) * speed;
+
+        m_position.x = obstaclePos.x + nx * minDistance;
+        m_position.y = obstaclePos.y + ny * minDistance;
+
+        return true;
+    }
+
+    return false;
+}

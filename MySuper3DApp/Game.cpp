@@ -30,6 +30,8 @@ bool Game::Initialize(HINSTANCE hInstance)
 
     m_ball.Initialize(m_screenWidth, m_screenHeight);
 
+    m_obstacleBall.Initialize(m_screenWidth / 2, m_screenHeight / 2, 140.0f, 40.0f, 3.0f);
+
     return true;
 }
 
@@ -71,6 +73,11 @@ void Game::Run()
         float ballSize = m_ball.GetRadius() * 2;
         m_renderer.DrawRectangle(ballX, ballY, ballSize, ballSize, 1.0f, 1.0f, 1.0f, 1.0f);
 
+        float obstacleX = m_obstacleBall.GetPosition().x - m_obstacleBall.GetRadius();
+        float obstacleY = m_obstacleBall.GetPosition().y - m_obstacleBall.GetRadius();
+        float obstacleSize = m_obstacleBall.GetRadius() * 2;
+        m_renderer.DrawRectangle(obstacleX, obstacleY, obstacleSize, obstacleSize, 1.0f, 0.0f, 0.0f, 1.0f);
+
         m_renderer.EndFrame();
 
         CalculateFrameStats();
@@ -80,7 +87,6 @@ void Game::Run()
 void Game::UpdateGame(float deltaTime)
 {
     float moveDirection = 0;
-
     if (GetAsyncKeyState('W') & 0x8000)
         moveDirection = -1;
     else if (GetAsyncKeyState('S') & 0x8000)
@@ -100,9 +106,13 @@ void Game::UpdateGame(float deltaTime)
 
     m_rightPaddle.Update(deltaTime, aiMove);
 
+    m_obstacleBall.Update(deltaTime);
+
     m_ball.Update(deltaTime);
 
     CheckCollisions();
+
+    m_ball.CheckCollisionWithObstacle(m_obstacleBall.GetPosition(), m_obstacleBall.GetRadius());
 }
 
 void Game::CheckCollisions()
